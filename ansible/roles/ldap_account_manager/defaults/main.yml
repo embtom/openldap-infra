@@ -15,11 +15,12 @@ ldap_account_manager_containerfile: container/ldap-account-manager/Containerfile
 ldap_account_manager_build_context: .
 ldap_account_manager_build_extra_args: ""
 ldap_account_manager_force_rebuild: false
-ldap_account_manager_config_dir: /var/lib/ldap-account-manager/config
-ldap_account_manager_data_dir: /var/lib/ldap-account-manager/data
+ldap_account_manager_base_dir: /srv/lam
+ldap_account_manager_config_dir: "{{ ldap_account_manager_base_dir }}/config"
+ldap_account_manager_data_dir: "{{ ldap_account_manager_base_dir }}/data"
 ldap_account_manager_https_port: 8443
 ldap_account_manager_tls_enabled: "{{ openldap_config_tls_enabled }}"
-ldap_account_manager_tls_dir: /var/lib/ldap-account-manager/tls
+ldap_account_manager_tls_dir: "{{ ldap_account_manager_base_dir }}/tls"
 ldap_account_manager_tls_server_name: "{{ openldap_external_host }}"
 ldap_account_manager_tls_certificate_name: "{{ ansible_hostname }}-lam"
 ldap_account_manager_profile_name: openldap
