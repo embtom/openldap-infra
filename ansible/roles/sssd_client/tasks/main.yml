@@ -40,6 +40,20 @@
     DEBIAN_FRONTEND: noninteractive
   changed_when: false
 
+- name: Check OpenLDAP root CA certificate directory
+  ansible.builtin.stat:
+    path: "{{ sssd_client_ca_certificate | dirname }}"
+  register: sssd_client_ca_certificate_directory
+
+- name: Create OpenLDAP root CA certificate directory
+  ansible.builtin.file:
+    path: "{{ sssd_client_ca_certificate | dirname }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: not sssd_client_ca_certificate_directory.stat.exists
+
 - name: Install OpenLDAP root CA certificate
   ansible.builtin.copy:
     src: "{{ sssd_client_ca_certificate_source }}"
