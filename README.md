@@ -161,12 +161,35 @@ the Quadlet uses `Pull=never`.
 
 ## Data and Lifecycle
 
-OpenLDAP data lives in `/var/lib/openldap/data`; bootstrap entries are imported
-only for a new database. A changed `openldap_config_base_dn` requires an LDAP
+OpenLDAP data lives in `/srv/openldap/data` by default. Set `openldap_base_dir`
+in inventory to change the common base directory for data, configuration,
+schemas, and TLS files; individual directory variables can still be overridden.
+Bootstrap entries are imported only for a new database. A changed
+`openldap_config_base_dn` requires an LDAP
 data migration, not a restart. Export and transform all DN-valued data before
 importing it into a new directory. For disposable data, use the database-reset
 task above. The complete-reset task additionally removes generated
 configuration and schemas; TLS material and the service user remain.
+
+For an existing installation using the former `/var/lib/openldap` defaults,
+back up the database, stop OpenLDAP, and copy its data before deploying the new
+defaults. For the default service user and name, run on the LDAP host:
+
+```sh
+sudo runuser -u openldap -- env XDG_RUNTIME_DIR="/run/user/$(id -u openldap)" \
+  systemctl --user stop openldap.service
+sudo mkdir -p /srv/openldap
+sudo cp -aT /var/lib/openldap/data /srv/openldap/data
+```
+
+Ansible regenerates the configuration and schemas and deploys TLS files at the
+new locations. The old files are not removed automatically. The deployment
+refuses to start with the base directory's data path if the old database exists
+but has not been copied. For a different `openldap_base_dir`, replace
+`/srv/openldap` in the commands above with that directory. Alternatively, set
+`openldap_base_dir: /var/lib/openldap` to keep the old paths. The purge script
+does not read Ansible inventory; pass the four directory paths explicitly if
+they differ from its `/srv/openldap` defaults.
 
 ## GitLab LDAP Authentication
 
@@ -409,7 +432,7 @@ authenticated users. The LDAP administrator has full access.
 
 Declare custom schema files with the `openldap_config` role in the inventory.
 Ansible writes them to
-`/var/lib/openldap/schema`, and the Quadlet mounts that directory read-only at
+`/srv/openldap/schema`, and the Quadlet mounts that directory read-only at
 `/etc/ldap/custom-schema`. The generated `slapd.conf` includes every
 `*.schema` file there.
 
@@ -450,6 +473,7 @@ are defaults. Do not store passwords in version control.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
+| `openldap_base_dir` | `/srv/openldap` | Common host directory for OpenLDAP data, configuration, schemas, and TLS. |
 | `openldap_config_user` | `openldap` | Linux account that owns OpenLDAP configuration and data. |
 | `openldap_config_service_name` | `openldap` | Rootless systemd and container service name. |
 | `openldap_config_base_dn` | `dc=embtom,dc=org` | LDAP directory suffix. Changing it is a data migration. |
@@ -468,11 +492,11 @@ are defaults. Do not store passwords in version control.
 | `openldap_config_gitlab.access_group` | `gitlab-users` | `groupOfNames` group used to allow GitLab sign-in. |
 | `openldap_config_schemas` | `[]` | Extra schemas, each with `filename` and inline `content`. |
 | `openldap_config_samba_schema` | `samba.schema` | Schema file list used when Samba support is enabled. |
-| `openldap_config_schema_dir` | `/var/lib/openldap/schema` | Destination directory for configured custom schema files. |
+| `openldap_config_schema_dir` | `<base dir>/schema` | Destination directory for configured custom schema files. |
 | `openldap_config_organizational_units` | `People`, `Groups`, `Services`, `Computers`, `Samba` | Organizational units created in a new database. |
 | `openldap_config_indexes` | standard LDAP indexes | Database indexes for general LDAP queries. |
 | `openldap_config_samba_indexes` | standard Samba indexes | Extra indexes added when Samba support is enabled. |
-| `openldap_config_dir` | `/var/lib/openldap/config` | Persistent host directory for generated configuration and bootstrap LDIF files. |
+| `openldap_config_dir` | `<base dir>/config` | Persistent host directory for generated configuration and bootstrap LDIF files. |
 | `openldap_config_file` | `<config dir>/slapd.conf` | Generated OpenLDAP configuration file. |
 | `openldap_config_bootstrap_file` | `<config dir>/bootstrap.ldif` | Base directory data imported only for an empty database. |
 | `openldap_config_gitlab.bootstrap_file` | `<config dir>/gitlab.ldif` | Optional GitLab entries imported only for an empty database. |
@@ -491,15 +515,14 @@ are defaults. Do not store passwords in version control.
 | `openldap_service_build_context` | `.` | Build context used for local builds. |
 | `openldap_service_build_extra_args` | empty | Additional arguments appended to `podman build`. |
 | `openldap_service_force_rebuild` | `false` | Removes the local image before a direct build. |
-| `openldap_service_data_dir` | `/var/lib/openldap/data` | Persistent LDAP database directory. |
+| `openldap_service_data_dir` | `<base dir>/data` | Persistent LDAP database directory. |
 | `openldap_service_data_recreate` | `false` | Stops OpenLDAP and deletes only the database directory before deployment. The next start imports fresh bootstrap data. Destructive; return it to `false` after one deploy. |
 | `openldap_service_full_recreate` | `false` | Stops OpenLDAP and deletes the data, generated configuration, and schema directories before deployment. TLS material and the service user remain. Destructive; return it to `false` after one deploy. |
-| `openldap_service_schema_dir` | `/var/lib/openldap/schema` | Host directory containing configured custom schemas. |
 | `openldap_service_unprivileged_port_start` | `389` | Lowest port the rootless service user may bind; managed with sysctl. |
 | `openldap_service_ldap_port` | `389` | Published unencrypted LDAP port. |
 | `openldap_service_ldaps_port` | `636` | Published LDAPS port when TLS is enabled. |
 | `openldap_service_tls_enabled` | `openldap_config_tls_enabled` | Enables TLS mounts and LDAPS publication. |
-| `openldap_service_tls_dir` | `/var/lib/openldap/tls` | Host directory containing the LDAP certificate and private key. |
+| `openldap_service_tls_dir` | `<base dir>/tls` | Host directory containing the LDAP certificate and private key. |
 | `openldap_service_tls_server_name` | `openldap_external_host` | DNS name placed in the LDAP server certificate. |
 | `openldap_service_tls_certificate_name` | `<server name>-<service name>` | PKI artifact prefix for LDAP TLS files. |
 

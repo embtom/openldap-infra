@@ -7,6 +7,32 @@
     fail_msg: >-
       Set a non-root absolute data directory.
 
+- name: Check old and configured OpenLDAP databases
+  become: true
+  ansible.builtin.stat:
+    path: "{{ item }}/data.mdb"
+  loop:
+    - /var/lib/openldap/data
+    - "{{ openldap_service_data_dir }}"
+  register: openldap_service_database_locations
+  when:
+    - openldap_service_data_dir == openldap_base_dir ~ '/data'
+    - openldap_service_data_dir != '/var/lib/openldap/data'
+
+- name: Prevent starting with an unmigrated OpenLDAP database
+  ansible.builtin.assert:
+    that:
+      - >-
+        not openldap_service_database_locations.results[0].stat.exists or
+        openldap_service_database_locations.results[1].stat.exists
+    fail_msg: >-
+      An existing database was found in /var/lib/openldap/data but not in
+      {{ openldap_service_data_dir }}. Migrate the database before deploying,
+      or explicitly set openldap_service_data_dir to the old location.
+  when:
+    - openldap_service_data_dir == openldap_base_dir ~ '/data'
+    - openldap_service_data_dir != '/var/lib/openldap/data'
+
 - name: Permit rootless OpenLDAP standard LDAP ports
   become: true
   ansible.posix.sysctl:
