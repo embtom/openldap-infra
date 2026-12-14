@@ -46,7 +46,7 @@ RUN mkdir -p /var/lib/ldap-account-manager/config \
   /var/lib/ldap-account-manager/data/tmp/internal
 
 # Preserve package defaults as seeds for an initially empty config volume.
-RUN cp -L /etc/ldap-account-manager/config.cfg \
+RUN cp /var/lib/ldap-account-manager/config/config.cfg \
   /usr/local/share/ldap-account-manager-config.cfg \
   && cp /var/lib/ldap-account-manager/config/language \
   /usr/local/share/ldap-account-manager-language \
@@ -56,11 +56,7 @@ RUN cp -L /etc/ldap-account-manager/config.cfg \
   /usr/local/share/ldap-account-manager-templates
 
 # Redirect package paths to data that survives container replacement.
-RUN rm -f /etc/ldap-account-manager/config.cfg \
-  /var/lib/ldap-account-manager/config/config.cfg \
-  && ln -s /var/lib/ldap-account-manager/config/config.cfg \
-  /etc/ldap-account-manager/config.cfg \
-  && rm -f /usr/share/ldap-account-manager/sess \
+RUN rm -f /usr/share/ldap-account-manager/sess \
   /usr/share/ldap-account-manager/tmp \
   && ln -s /var/lib/ldap-account-manager/data/sess \
   /usr/share/ldap-account-manager/sess \
