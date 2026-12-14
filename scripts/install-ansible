@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -12,11 +12,8 @@ if ! grep -qF "${USER_BIN}" "${HOME}/.bashrc"; then
     echo "Added ${USER_BIN} to ~/.bashrc"
 fi
 
-# Install ansible-core as the primary package, then inject ansible-lint into
-# the same venv so both share the same ansible binary and collections path.
 pipx upgrade ansible-core 2>/dev/null || pipx install --force ansible-core
-pipx inject --include-apps --force ansible-core ansible-lint
-
+pipx upgrade ansible-lint 2>/dev/null || pipx install --force ansible-lint
 pipx upgrade yamllint 2>/dev/null || pipx install --force yamllint
 
 ansible-galaxy collection install -r "${SCRIPT_DIR}/../requirements.yml" --upgrade
