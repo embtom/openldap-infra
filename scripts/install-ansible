@@ -12,8 +12,15 @@ if ! grep -qF "${USER_BIN}" "${HOME}/.bashrc"; then
     echo "Added ${USER_BIN} to ~/.bashrc"
 fi
 
-pipx upgrade ansible-core 2>/dev/null || pipx install --force ansible-core
-pipx upgrade ansible-lint 2>/dev/null || pipx install --force ansible-lint
-pipx upgrade yamllint 2>/dev/null || pipx install --force yamllint
+# A stale preinstalled pipx venv without install history breaks upgrade/--force
+install_tool() {
+    pipx upgrade "$1" 2>/dev/null && return 0
+    pipx uninstall "$1" >/dev/null 2>&1 || true
+    pipx install "$1"
+}
+
+install_tool ansible-core
+install_tool ansible-lint
+install_tool yamllint
 
 ansible-galaxy collection install -r "${SCRIPT_DIR}/../requirements.yml" --upgrade
