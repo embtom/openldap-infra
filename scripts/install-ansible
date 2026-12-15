@@ -4,7 +4,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 
 USER_BIN="$(python3 -m site --user-base)/bin"
-export PATH="${USER_BIN}:${PATH}"
+export PATH="${PIPX_BIN_DIR:+${PIPX_BIN_DIR}:}${USER_BIN}:${PATH}"
 
 # Persist to ~/.bashrc if not already present
 if ! grep -qF "${USER_BIN}" "${HOME}/.bashrc"; then
