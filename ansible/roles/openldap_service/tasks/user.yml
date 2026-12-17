@@ -22,18 +22,5 @@
       {{ openldap_service_user_info.ansible_facts
          .getent_passwd[openldap_service_user][4] }}
 
-- name: Enable lingering for the OpenLDAP service user
-  ansible.builtin.command:
-    cmd: "loginctl enable-linger {{ openldap_service_user }}"
-  changed_when: false
-
-- name: Ensure the OpenLDAP user systemd instance is running
-  ansible.builtin.systemd:
-    name: "user@{{ openldap_service_user_uid }}.service"
-    state: started
-    scope: system
-
-- name: Wait for the OpenLDAP user bus socket
-  ansible.builtin.wait_for:
-    path: "/run/user/{{ openldap_service_user_uid }}/bus"
-    timeout: 30
+- name: Set up the OpenLDAP user systemd instance
+  ansible.builtin.include_tasks: user_systemd.yml
