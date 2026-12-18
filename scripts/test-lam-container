@@ -7,6 +7,7 @@ if [[ $# -ne 1 ]]; then
 fi
 
 podman run --rm --interactive --entrypoint /bin/sh \
+  --tmpfs /var/lib/ldap-account-manager/config \
   -e LAM_PROFILE_NAME=lam \
   -e LAM_SERVER_URL=ldaps://openldap:636 \
   -e LAM_BASE_DN=dc=example,dc=org \
@@ -43,6 +44,15 @@ for attempt in 1 2 3 4 5 6 7 8 9 10; do
     $body = file_get_contents("https://127.0.0.1/templates/login.php", false, $context);
     exit($body !== false && stripos($body, "LDAP Account Manager") !== false ? 0 : 1);
   ' 2>/dev/null; then
+    test -f /var/lib/ldap-account-manager/config/config.cfg
+    test ! -L /var/lib/ldap-account-manager/config/config.cfg
+    test "$(readlink -f /usr/share/ldap-account-manager/config/config.cfg)" = \
+      /var/lib/ldap-account-manager/config/config.cfg
+    php -r '
+      $config = json_decode(file_get_contents("/usr/share/ldap-account-manager/config/config.cfg"), true);
+      exit(($config["default"] ?? null) === getenv("LAM_PROFILE_NAME")
+        && ($config["logDestination"] ?? null) === getenv("LAM_LOG_DESTINATION") ? 0 : 1);
+    '
     echo "LAM login page is available over HTTPS"
     exit 0
   fi

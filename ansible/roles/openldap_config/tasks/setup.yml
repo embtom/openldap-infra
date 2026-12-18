@@ -45,31 +45,55 @@
     create_home: true
     state: present
 
-- name: Get OpenLDAP service user details for full recreation
-  become: true
-  ansible.builtin.getent:
-    database: passwd
-    key: "{{ openldap_config_user }}"
-  register: openldap_config_user_info
+- name: Set up the OpenLDAP service user for full recreation
+  ansible.builtin.include_role:
+    name: openldap_service
+    tasks_from: user.yml
+    apply:
+      become: true
   when: openldap_service_full_recreate | bool
 
-- name: Set OpenLDAP service user UID for full recreation
-  ansible.builtin.set_fact:
-    openldap_config_user_uid: >-
-      {{ openldap_config_user_info.ansible_facts.getent_passwd
-         [openldap_config_user][1] }}
+- name: Check whether the OpenLDAP service exists before full recreation
+  become: true
+  become_user: "{{ openldap_service_user }}"
+  environment:
+    XDG_RUNTIME_DIR: "/run/user/{{ openldap_service_user_uid }}"
+  ansible.builtin.command:
+    argv:
+      - systemctl
+      - --user
+      - show
+      - --property=LoadState
+      - --property=ActiveState
+      - "{{ openldap_service_name }}.service"
+  register: openldap_config_service_state
+  changed_when: false
+  check_mode: false
   when: openldap_service_full_recreate | bool
+
+- name: Check that a missing OpenLDAP unit is inactive
+  ansible.builtin.assert:
+    that:
+      - "'ActiveState=inactive' in openldap_config_service_state.stdout_lines"
+    fail_msg: >-
+      The OpenLDAP unit was not found but is not inactive. Stop it before
+      recreating the database.
+  when:
+    - openldap_service_full_recreate | bool
+    - "'LoadState=not-found' in openldap_config_service_state.stdout_lines"
 
 - name: Stop OpenLDAP service before full recreation
   become: true
-  become_user: "{{ openldap_config_user }}"
+  become_user: "{{ openldap_service_user }}"
   environment:
-    XDG_RUNTIME_DIR: "/run/user/{{ openldap_config_user_uid }}"
+    XDG_RUNTIME_DIR: "/run/user/{{ openldap_service_user_uid }}"
   ansible.builtin.systemd:
-    name: "{{ openldap_config_service_name }}.service"
+    name: "{{ openldap_service_name }}.service"
     scope: user
     state: stopped
-  when: openldap_service_full_recreate | bool
+  when:
+    - openldap_service_full_recreate | bool
+    - "'LoadState=not-found' not in openldap_config_service_state.stdout_lines"
 
 - name: Remove OpenLDAP data and generated configuration for full recreation
   become: true
