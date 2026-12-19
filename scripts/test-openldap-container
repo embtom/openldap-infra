@@ -21,10 +21,13 @@ openssl req -x509 -newkey rsa:2048 -nodes -keyout /tmp/ldap.key \
   -addext subjectAltName=IP:127.0.0.1 >/dev/null 2>&1
 cat > /etc/ldap/slapd.d/slapd.conf <<'EOF'
 include /etc/ldap/schema/core.schema
+include /etc/ldap/schema/cosine.schema
+include /etc/ldap/schema/nis.schema
 pidfile /run/slapd/slapd.pid
 argsfile /run/slapd/slapd.args
 modulepath /usr/lib/ldap
 moduleload back_mdb
+moduleload memberof
 TLSCertificateFile /tmp/ldap.crt
 TLSCertificateKeyFile /tmp/ldap.key
 database mdb
@@ -32,6 +35,10 @@ suffix "dc=example,dc=org"
 rootdn "cn=admin,dc=example,dc=org"
 rootpw test-fixture-password
 directory /var/lib/ldap
+overlay memberof
+memberof-group-oc groupOfNames
+memberof-member-ad member
+memberof-refint TRUE
 EOF
 cat > /etc/ldap/slapd.d/bootstrap.ldif <<'EOF'
 dn: dc=example,dc=org
@@ -40,6 +47,18 @@ objectClass: dcObject
 objectClass: organization
 dc: example
 o: Example
+
+dn: ou=Groups,dc=example,dc=org
+objectClass: organizationalUnit
+ou: Groups
+
+dn: ou=Services,dc=example,dc=org
+objectClass: organizationalUnit
+ou: Services
+
+dn: cn=member,dc=example,dc=org
+objectClass: organizationalRole
+cn: member
 EOF
 
 pid=''
@@ -65,6 +84,71 @@ for iteration in first restart; do
   fi
   ldapsearch -x -H ldap://127.0.0.1:389 -b dc=example,dc=org -s base \
     '(objectClass=*)' dn | grep -q '^dn: dc=example,dc=org$'
+  if [ "$iteration" = first ]; then
+    service_hash="{CRYPT}$(openssl passwd -6 -salt fixture 'FixturePassword!123')"
+    ldapadd -x -H ldap://127.0.0.1:389 -D cn=admin,dc=example,dc=org \
+      -w test-fixture-password <<EOF
+dn: cn=example-bind,ou=Services,dc=example,dc=org
+objectClass: organizationalRole
+objectClass: simpleSecurityObject
+cn: example-bind
+userPassword: $service_hash
+EOF
+    ldapwhoami -x -H ldap://127.0.0.1:389 \
+      -D cn=example-bind,ou=Services,dc=example,dc=org -w 'FixturePassword!123' >/dev/null
+    service_hash="{CRYPT}$(openssl passwd -6 -salt fixture 'AnotherFixturePassword!456')"
+    ldapmodify -x -H ldap://127.0.0.1:389 -D cn=admin,dc=example,dc=org \
+      -w test-fixture-password <<EOF
+dn: cn=example-bind,ou=Services,dc=example,dc=org
+changetype: modify
+replace: userPassword
+userPassword: $service_hash
+EOF
+    if ldapwhoami -x -H ldap://127.0.0.1:389 \
+      -D cn=example-bind,ou=Services,dc=example,dc=org -w 'FixturePassword!123' >/dev/null 2>&1; then
+      echo "Old service password still works" >&2
+      exit 1
+    fi
+    ldapwhoami -x -H ldap://127.0.0.1:389 \
+      -D cn=example-bind,ou=Services,dc=example,dc=org -w 'AnotherFixturePassword!456' >/dev/null
+    ldapadd -x -H ldap://127.0.0.1:389 -D cn=admin,dc=example,dc=org \
+      -w test-fixture-password <<'EOF'
+dn: cn=unix,ou=Groups,dc=example,dc=org
+objectClass: posixGroup
+cn: unix
+gidNumber: 10000
+
+dn: cn=access,ou=Groups,dc=example,dc=org
+objectClass: groupOfNames
+cn: access
+member: cn=lam-empty-group-placeholder
+EOF
+    ldapmodify -x -H ldap://127.0.0.1:389 -D cn=admin,dc=example,dc=org \
+      -w test-fixture-password <<'EOF'
+dn: cn=access,ou=Groups,dc=example,dc=org
+changetype: modify
+replace: member
+member: cn=member,dc=example,dc=org
+EOF
+    ldapsearch -x -H ldap://127.0.0.1:389 -b cn=member,dc=example,dc=org -s base \
+      '(objectClass=*)' memberOf | grep -iq '^memberOf: cn=access,ou=Groups,dc=example,dc=org$'
+    ldapmodify -x -H ldap://127.0.0.1:389 -D cn=admin,dc=example,dc=org \
+      -w test-fixture-password <<'EOF'
+dn: cn=access,ou=Groups,dc=example,dc=org
+changetype: modify
+replace: member
+member: cn=lam-empty-group-placeholder
+EOF
+    if ldapsearch -x -H ldap://127.0.0.1:389 -b cn=member,dc=example,dc=org -s base \
+      '(objectClass=*)' memberOf | grep -iq '^memberOf:'; then
+      echo "Removing the last member did not clear memberOf" >&2
+      exit 1
+    fi
+  fi
+  for group in unix access; do
+    ldapsearch -x -H ldap://127.0.0.1:389 -b "cn=$group,ou=Groups,dc=example,dc=org" -s base \
+      '(objectClass=*)' dn | grep -q "^dn: cn=$group,ou=Groups,dc=example,dc=org$"
+  done
   kill "$pid"
   wait "$pid" || true
   pid=''
