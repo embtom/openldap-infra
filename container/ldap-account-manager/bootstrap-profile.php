@@ -24,8 +24,33 @@ $profile->set_Adminstring('cn=admin,' . $baseDn);
 $profile->setServerDisplayName('OpenLDAP');
 
 $typeSettings = $profile->get_typeSettings();
+if (in_array('group_access', $profile->get_ActiveTypes(), true)
+    && ($typeSettings['modules_group_access'] ?? '') !== 'groupOfNames') {
+    fwrite(STDERR, "LAM account type group_access is already in use.\n");
+    exit(1);
+}
+if (in_array('serviceAccount', $profile->get_ActiveTypes(), true)
+    && ($typeSettings['modules_serviceAccount'] ?? '') !== 'serviceBind') {
+    fwrite(STDERR, "LAM account type serviceAccount is already in use.\n");
+    exit(1);
+}
+$activeTypes = $profile->get_ActiveTypes();
+if (!in_array('group_access', $activeTypes, true)) {
+    $activeTypes[] = 'group_access';
+}
+if (!in_array('serviceAccount', $activeTypes, true)) {
+    $activeTypes[] = 'serviceAccount';
+}
+$profile->set_ActiveTypes($activeTypes);
 $typeSettings['modules_user'] = 'inetOrgPerson,posixAccount,shadowAccount,sambaSamAccount';
-$typeSettings['modules_group'] = 'posixGroup,sambaGroupMapping,groupOfNames';
+$typeSettings['modules_group'] = 'posixGroup,sambaGroupMapping';
+$typeSettings['modules_group_access'] = 'groupOfNames';
+$typeSettings['suffix_group_access'] = 'ou=Groups,' . $baseDn;
+$typeSettings['attr_group_access'] = '#cn;#member;#description';
+$typeSettings['customLabel_group_access'] = 'Access groups';
+$typeSettings['modules_serviceAccount'] = 'serviceBind';
+$typeSettings['suffix_serviceAccount'] = 'ou=Services,' . $baseDn;
+$typeSettings['attr_serviceAccount'] = '#cn;#description';
 $profile->set_typeSettings($typeSettings);
 
 $moduleSettings = $profile->get_moduleSettings();
