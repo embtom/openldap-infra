@@ -98,6 +98,24 @@ jobs:
           IMAGE: ${{ steps.build.outputs.image-with-tag }}
         run: ./scripts/test-lam-container "$IMAGE"
 
+      - name: Build OpenLDAP image for LAM integration test
+        if: matrix.container.name == 'ldap-account-manager'
+        id: picker-openldap
+        uses: redhat-actions/buildah-build@v3
+        with:
+          image: ${{ github.repository }}/openldap-picker-test
+          tags: latest
+          containerfiles: container/openldap/Containerfile
+          context: .
+          oci: true
+
+      - name: Test LAM member picker with OpenLDAP
+        if: matrix.container.name == 'ldap-account-manager'
+        env:
+          LAM_IMAGE: ${{ steps.build.outputs.image-with-tag }}
+          OPENLDAP_IMAGE: ${{ steps.picker-openldap.outputs.image-with-tag }}
+        run: ./scripts/test-lam-picker "$LAM_IMAGE" "$OPENLDAP_IMAGE"
+
       - name: Export image for scanning
         run: >-
           podman save

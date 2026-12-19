@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ $# -eq 1 && "$1" == "--help" ]]; then
+  echo "Usage: $0 [LAM_IMAGE OPENLDAP_IMAGE]"
+  echo "Without image arguments, build temporary images from this checkout."
+  exit 0
+fi
+if [[ $# -ne 0 && $# -ne 2 ]]; then
+  echo "Usage: $0 [LAM_IMAGE OPENLDAP_IMAGE]" >&2
+  exit 2
+fi
+
+script_dir="$(cd "$(dirname "$0")" && pwd)"
+repository_dir="$(cd "$script_dir/.." && pwd)"
+
+if [[ $# -eq 2 ]]; then
+  lam_image="$1"
+  openldap_image="$2"
+else
+  build_dir="$(mktemp -d)"
+  test_tag="$(basename "$build_dir")"
+  lam_image="localhost/openldap-infra-lam-test:$test_tag"
+  openldap_image="localhost/openldap-infra-ldap-test:$test_tag"
+  cleanup() {
+    if podman image exists "$lam_image"; then
+      podman image rm "$lam_image" >/dev/null
+    fi
+    if podman image exists "$openldap_image"; then
+      podman image rm "$openldap_image" >/dev/null
+    fi
+    rmdir "$build_dir"
+  }
+  trap cleanup EXIT
+
+  echo "==> Building test images"
+  podman build --tag "$lam_image" --file "$repository_dir/container/ldap-account-manager/Containerfile" "$repository_dir"
+  podman build --tag "$openldap_image" --file "$repository_dir/container/openldap/Containerfile" "$repository_dir"
+fi
+
+echo "==> Testing LAM container and account modules"
+"$script_dir/test-lam-container" "$lam_image"
+echo "==> Testing OpenLDAP container and service accounts"
+"$script_dir/test-openldap-container" "$openldap_image"
+echo "==> Testing LAM member picker against OpenLDAP"
+"$script_dir/test-lam-picker" "$lam_image" "$openldap_image"
+echo "All LAM and OpenLDAP container tests passed."

@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ $# -ne 2 ]]; then
+  echo "Usage: $0 LAM_IMAGE OPENLDAP_IMAGE" >&2
+  exit 2
+fi
+
+script_dir="$(cd "$(dirname "$0")" && pwd)"
+ldap_id="$(podman run -d --rm --network none --entrypoint /bin/sh "$2" -c '
+set -eu
+mkdir -p /run/slapd /var/lib/ldap
+cat > /tmp/slapd.conf <<EOF
+include /etc/ldap/schema/core.schema
+include /etc/ldap/schema/cosine.schema
+include /etc/ldap/schema/inetorgperson.schema
+pidfile /run/slapd/slapd.pid
+modulepath /usr/lib/ldap
+moduleload back_mdb
+database mdb
+suffix "dc=example,dc=org"
+rootdn "cn=admin,dc=example,dc=org"
+rootpw test-fixture-password
+directory /var/lib/ldap
+EOF
+cat > /tmp/bootstrap.ldif <<EOF
+dn: dc=example,dc=org
+objectClass: dcObject
+objectClass: organization
+dc: example
+o: Example
+
+dn: ou=People,dc=example,dc=org
+objectClass: organizationalUnit
+ou: People
+
+dn: ou=Groups,dc=example,dc=org
+objectClass: organizationalUnit
+ou: Groups
+
+dn: ou=Services,dc=example,dc=org
+objectClass: organizationalUnit
+ou: Services
+
+dn: uid=test,ou=People,dc=example,dc=org
+objectClass: inetOrgPerson
+uid: test
+cn: Test User
+sn: User
+
+dn: cn=example-bind,ou=Services,dc=example,dc=org
+objectClass: organizationalRole
+objectClass: simpleSecurityObject
+cn: example-bind
+userPassword: test-fixture-password
+
+dn: cn=access,ou=Groups,dc=example,dc=org
+objectClass: groupOfNames
+cn: access
+member: cn=external,dc=elsewhere
+EOF
+slapadd -f /tmp/slapd.conf -l /tmp/bootstrap.ldif
+exec slapd -d 0 -f /tmp/slapd.conf -h ldap:///
+')"
+trap 'podman stop "$ldap_id" >/dev/null' EXIT
+for attempt in 1 2 3 4 5 6 7 8 9 10; do
+  if podman exec "$ldap_id" ldapwhoami -x -H ldap://127.0.0.1:389 \
+    -D cn=admin,dc=example,dc=org -w test-fixture-password >/dev/null 2>&1; then
+    ready=true
+    break
+  fi
+  sleep 1
+done
+if [[ "${ready:-false}" != true ]]; then
+  echo "Test LDAP server did not become available" >&2
+  podman logs "$ldap_id" >&2
+  exit 1
+fi
+
+podman run --rm --network "container:$ldap_id" --entrypoint /bin/sh \
+  --tmpfs /var/lib/ldap-account-manager/config \
+  -v "$script_dir/../tests/test_lam_picker.php:/tmp/test-lam-picker.php:ro" \
+  -e LAM_PROFILE_NAME=lam \
+  -e LAM_SERVER_URL=ldap://127.0.0.1:389 \
+  -e LAM_BASE_DN=dc=example,dc=org \
+  -e LAM_LOG_DESTINATION=/tmp/lam.log \
+  "$1" -c '
+set -eu
+cp /usr/local/share/ldap-account-manager-config.cfg /var/lib/ldap-account-manager/config/config.cfg
+cp /usr/local/share/ldap-account-manager-profile.conf /var/lib/ldap-account-manager/config/lam.conf
+/usr/local/bin/ldap-account-manager-bootstrap-profile
+php /tmp/test-lam-picker.php
+'

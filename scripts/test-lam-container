@@ -6,7 +6,9 @@ if [[ $# -ne 1 ]]; then
   exit 2
 fi
 
+script_dir="$(cd "$(dirname "$0")" && pwd)"
 podman run --rm --interactive --entrypoint /bin/sh \
+  -v "$script_dir/../tests/test_lam_groups.php:/tmp/test-lam-groups.php:ro" \
   --tmpfs /var/lib/ldap-account-manager/config \
   -e LAM_PROFILE_NAME=lam \
   -e LAM_SERVER_URL=ldaps://openldap:636 \
@@ -53,6 +55,23 @@ for attempt in 1 2 3 4 5 6 7 8 9 10; do
       exit(($config["default"] ?? null) === getenv("LAM_PROFILE_NAME")
         && ($config["logDestination"] ?? null) === getenv("LAM_LOG_DESTINATION") ? 0 : 1);
     '
+    php -r '
+      require_once "/usr/share/ldap-account-manager/lib/config.inc";
+      $manager = new ServerProfilePersistenceManager();
+      $name = getenv("LAM_PROFILE_NAME");
+      $profile = $manager->loadProfile($name);
+      $settings = $profile->get_typeSettings();
+      $settings["modules_group"] = "posixGroup,sambaGroupMapping,groupOfNames";
+      $settings["modules_group_other"] = "posixGroup";
+      $profile->set_typeSettings($settings);
+      $types = $profile->get_ActiveTypes();
+      $types[] = "group_other";
+      $profile->set_ActiveTypes($types);
+      $manager->saveProfile($profile, $name);
+    '
+    /usr/local/bin/ldap-account-manager-bootstrap-profile
+    /usr/local/bin/ldap-account-manager-bootstrap-profile
+    php /tmp/test-lam-groups.php
     echo "LAM login page is available over HTTPS"
     exit 0
   fi
