@@ -1,0 +1,61 @@
+name: Test container
+description: Run tests for a built OpenLDAP or LDAP Account Manager image
+
+inputs:
+  container:
+    description: Container name to test
+    required: true
+  image:
+    description: Built container image
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Validate inputs
+      shell: bash
+      env:
+        CONTAINER: ${{ inputs.container }}
+        IMAGE: ${{ inputs.image }}
+      run: |
+        case "$CONTAINER" in
+          openldap|ldap-account-manager) ;;
+          *) echo "Unsupported container: $CONTAINER" >&2; exit 1 ;;
+        esac
+        if [[ -z "$IMAGE" ]]; then
+          echo "A built container image is required" >&2
+          exit 1
+        fi
+
+    - name: Smoke test OpenLDAP
+      if: inputs.container == 'openldap'
+      shell: bash
+      env:
+        IMAGE: ${{ inputs.image }}
+      run: ./scripts/test-openldap-container "$IMAGE"
+
+    - name: Build OpenLDAP image for LAM integration test
+      if: inputs.container == 'ldap-account-manager'
+      id: picker-openldap
+      uses: redhat-actions/buildah-build@v3
+      with:
+        image: ${{ github.repository }}/openldap-picker-test
+        tags: latest
+        containerfiles: container/openldap/Containerfile
+        context: .
+        oci: true
+
+    - name: Smoke test LDAP Account Manager container
+      if: inputs.container == 'ldap-account-manager'
+      shell: bash
+      env:
+        LAM_IMAGE: ${{ inputs.image }}
+      run: ./scripts/test-lam --test container --lam-image "$LAM_IMAGE"
+
+    - name: Test member picker with OpenLDAP
+      if: inputs.container == 'ldap-account-manager'
+      shell: bash
+      env:
+        LAM_IMAGE: ${{ inputs.image }}
+        OPENLDAP_IMAGE: ${{ steps.picker-openldap.outputs.image-with-tag }}
+      run: ./scripts/test-lam --test picker --lam-image "$LAM_IMAGE" --openldap-image "$OPENLDAP_IMAGE"

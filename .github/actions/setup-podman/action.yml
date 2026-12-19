@@ -1,6 +1,6 @@
 ---
 name: "Setup Podman Environment"
-description: "Prepare Podman for rootless builds"
+description: "Prepare Podman and Podman Compose for rootless builds and tests"
 
 runs:
   using: "composite"
@@ -27,7 +27,18 @@ runs:
         sudo apt-get install -y \
           podman \
           fuse-overlayfs \
-          uidmap
+          uidmap \
+          python3-pip
+
+    - name: Install Podman Compose
+      shell: bash
+      run: |
+        ./scripts/install-requirements
+        user_bin="$(python3 -m site --user-base)/bin"
+        provider="$user_bin/podman-compose"
+        test -x "$provider"
+        echo "$user_bin" >> "$GITHUB_PATH"
+        echo "PODMAN_COMPOSE_PROVIDER=$provider" >> "$GITHUB_ENV"
 
     - name: Configure rootless Podman storage
       shell: bash
@@ -43,3 +54,4 @@ runs:
         EOF
         podman system migrate
         podman --version
+        podman compose version

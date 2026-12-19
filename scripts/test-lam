@@ -1,0 +1,133 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+usage() {
+  echo "Usage: $0 [--test all|container|picker] [--lam-image IMAGE] [--openldap-image IMAGE]"
+  echo "The default is all; without image options it builds temporary images from this checkout."
+  echo "container requires --lam-image; picker requires both image options."
+}
+
+cleanup() {
+  local status=$? remaining
+  if ! remaining="$("${compose[@]}" ps -q)"; then
+    echo "Failed to check LAM test containers for $project" >&2
+    status=1
+  elif [[ -n "$remaining" ]]; then
+    if ! "${compose[@]}" down --remove-orphans openldap ||
+      ! remaining="$("${compose[@]}" ps -q)" || [[ -n "$remaining" ]]; then
+      echo "Failed to clean up LAM test project $project" >&2
+      status=1
+    fi
+  fi
+  if [[ "$build_images" == true ]] && ! podman image rm --ignore "$LAM_IMAGE" "$OPENLDAP_IMAGE" >/dev/null; then
+    echo "Failed to remove temporary test images" >&2
+    status=1
+  fi
+  if ! rmdir "$work_dir"; then
+    status=1
+  fi
+  exit "$status"
+}
+
+test_name=all
+lam_image=
+openldap_image=
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    -t|--test)
+      test_name="${2:?Missing test name}"
+      shift 2
+      ;;
+    -l|--lam-image)
+      lam_image="${2:?Missing LAM image}"
+      shift 2
+      ;;
+    -o|--openldap-image)
+      openldap_image="${2:?Missing OpenLDAP image}"
+      shift 2
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    *)
+      usage >&2
+      exit 2
+      ;;
+  esac
+done
+
+case "$test_name" in
+  all)
+    if [[ -n "$lam_image" && -z "$openldap_image" ]] || [[ -z "$lam_image" && -n "$openldap_image" ]]; then
+      echo "all requires either both image options or neither" >&2
+      exit 2
+    fi
+    ;;
+  container)
+    if [[ -z "$lam_image" || -n "$openldap_image" ]]; then
+      echo "container requires --lam-image only" >&2
+      exit 2
+    fi
+    ;;
+  picker)
+    if [[ -z "$lam_image" || -z "$openldap_image" ]]; then
+      echo "picker requires --lam-image and --openldap-image" >&2
+      exit 2
+    fi
+    ;;
+  *) usage >&2; exit 2 ;;
+esac
+
+if ! command -v podman-compose >/dev/null 2>&1; then
+  echo "podman-compose is required to run LAM tests" >&2
+  exit 1
+fi
+
+script_dir="$(cd "$(dirname "$0")" && pwd)"
+work_dir="$(mktemp -d)"
+test_tag="$(basename "$work_dir")"
+project="lamtest$(printf '%s' "$test_tag" | tr '[:upper:]' '[:lower:]' | tr -cd '[:alnum:]')"
+compose=(podman-compose --in-pod false -p "$project" -f "$script_dir/../tests/lam/compose.yml")
+
+build_images=false
+if [[ "$test_name" == all && -z "$lam_image" ]]; then
+  build_images=true
+  export LAM_IMAGE="localhost/openldap-infra-lam-test:$test_tag"
+  export OPENLDAP_IMAGE="localhost/openldap-infra-ldap-test:$test_tag"
+else
+  export LAM_IMAGE="$lam_image" OPENLDAP_IMAGE="${openldap_image:-$lam_image}"
+fi
+trap cleanup EXIT
+
+if [[ "$build_images" == true ]]; then
+  echo "==> Building test images"
+  "${compose[@]}" build container openldap
+fi
+
+for image in "$LAM_IMAGE" "$OPENLDAP_IMAGE"; do
+  if ! podman image exists "$image"; then
+    echo "Test image not found locally: $image" >&2
+    exit 1
+  fi
+done
+
+if [[ "$test_name" == all || "$test_name" == container ]]; then
+  echo "==> Testing LAM container and account modules"
+  "${compose[@]}" run --rm -T --no-deps container
+fi
+if [[ "$test_name" == all ]]; then
+  echo "==> Testing OpenLDAP container and service accounts"
+  "$script_dir/test-openldap-container" "$OPENLDAP_IMAGE"
+fi
+if [[ "$test_name" == all || "$test_name" == picker ]]; then
+  echo "==> Testing LAM member picker against OpenLDAP"
+  if ! "${compose[@]}" up -d --wait --wait-timeout 10 --no-build --pull never openldap ||
+    ! "${compose[@]}" exec -T openldap ldapwhoami -x -H ldap://127.0.0.1:389 \
+      -D cn=admin,dc=example,dc=org -w test-fixture-password >/dev/null; then
+    echo "Test LDAP server did not become available" >&2
+    "${compose[@]}" logs openldap >&2
+    exit 1
+  fi
+  "${compose[@]}" run --rm -T --no-deps picker
+fi

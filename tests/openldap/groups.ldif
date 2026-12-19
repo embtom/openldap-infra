@@ -1,0 +1,9 @@
+dn: cn=unix,ou=Groups,dc=example,dc=org
+objectClass: posixGroup
+cn: unix
+gidNumber: 10000
+
+dn: cn=access,ou=Groups,dc=example,dc=org
+objectClass: groupOfNames
+cn: access
+member: cn=lam-empty-group-placeholder

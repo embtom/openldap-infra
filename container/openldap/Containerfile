@@ -5,6 +5,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \
   && apt-get upgrade --no-install-recommends --yes \
   && apt-get install --no-install-recommends --yes ca-certificates \
+  dumb-init \
   ldap-utils \
   slapd \
   && apt-get purge --yes --auto-remove mount \

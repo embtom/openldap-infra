@@ -1,0 +1,48 @@
+services:
+  openldap:
+    image: ${OPENLDAP_IMAGE}
+    build:
+      context: ../..
+      dockerfile: container/openldap/Containerfile
+    network_mode: none
+    entrypoint: ["/bin/sh", "/test/lam/openldap-fixture.sh"]
+    volumes:
+      - ..:/test:ro
+    tmpfs:
+      - /var/lib/ldap
+    healthcheck:
+      test: ["CMD", "ldapwhoami", "-x", "-H", "ldap://127.0.0.1:389", "-D", "cn=admin,dc=example,dc=org", "-w", "test-fixture-password"]
+      interval: 1s
+      timeout: 1s
+      retries: 10
+
+  container:
+    image: ${LAM_IMAGE}
+    build:
+      context: ../..
+      dockerfile: container/ldap-account-manager/Containerfile
+    network_mode: none
+    entrypoint: ["/bin/sh", "/test/lam/container.sh"]
+    volumes:
+      - ..:/test:ro
+    tmpfs:
+      - /var/lib/ldap-account-manager/config
+    environment:
+      LAM_PROFILE_NAME: lam
+      LAM_SERVER_URL: ldaps://openldap:636
+      LAM_BASE_DN: dc=example,dc=org
+      LAM_LOG_DESTINATION: /var/lib/ldap-account-manager/data/lam.log
+
+  picker:
+    image: ${LAM_IMAGE}
+    network_mode: service:openldap
+    entrypoint: ["/bin/sh", "/test/lam/picker.sh"]
+    volumes:
+      - ..:/test:ro
+    tmpfs:
+      - /var/lib/ldap-account-manager/config
+    environment:
+      LAM_PROFILE_NAME: lam
+      LAM_SERVER_URL: ldap://127.0.0.1:389
+      LAM_BASE_DN: dc=example,dc=org
+      LAM_LOG_DESTINATION: /tmp/lam.log
