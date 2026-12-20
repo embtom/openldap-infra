@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.4.0 - 2026-12-20
+
+### Added
+
+- LAM account types for access groups and service bind accounts (including a member picker).
+- Podman Compose-based LAM container and LDAP member-picker integration tests.
+- Deployment check to block startup on unmigrated OpenLDAP databases.
+
+### Changed
+
+- Upgrade LAM to 9.8 and automate upstream/checksum tracking via Renovate.
+- Move default host directories to `/srv/openldap` and `/srv/lam` (requires manual data migration or path override).
+- Add `dumb-init` to the OpenLDAP image and restructure CI container tests.
+- Improve service-user and systemd handling during OpenLDAP recreation.
+
+### Fixed
+
+- Restore LAM configuration seeding for the 9.8 package layout.
+- Preserve existing group members and surface LDAP search errors in the member picker.
+- Ensure the SSSD client's root CA certificate directory is created if missing.
+- Prevent premature pipe closure in OpenLDAP smoke-test searches.
+
 ## [0.3.0] - 2026-11-21
 
 ### Added

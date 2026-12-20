@@ -258,3 +258,20 @@ scripts/test-openldap --host ldap.example.org --ca-cert /path/to/root-ca.crt
 
 For GitLab integration, also run `scripts/test-gitlab-ldap`. Run
 `scripts/ansible-lint` to validate the Ansible configuration.
+
+To test the container images from this checkout, install Podman and
+`podman-compose`, then run:
+
+```sh
+scripts/test-lam
+```
+
+This builds temporary LAM and OpenLDAP images and runs both container tests
+and the member-picker integration test. To use existing local images or run
+individual LAM tests instead:
+
+```sh
+scripts/test-lam all LAM_IMAGE OPENLDAP_IMAGE
+scripts/test-lam container LAM_IMAGE
+scripts/test-lam picker LAM_IMAGE OPENLDAP_IMAGE
+```

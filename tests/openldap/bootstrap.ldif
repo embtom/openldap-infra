@@ -1,0 +1,18 @@
+dn: dc=example,dc=org
+objectClass: top
+objectClass: dcObject
+objectClass: organization
+dc: example
+o: Example
+
+dn: ou=Groups,dc=example,dc=org
+objectClass: organizationalUnit
+ou: Groups
+
+dn: ou=Services,dc=example,dc=org
+objectClass: organizationalUnit
+ou: Services
+
+dn: cn=member,dc=example,dc=org
+objectClass: organizationalRole
+cn: member
